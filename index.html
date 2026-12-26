@@ -62,6 +62,9 @@ label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;
 .wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .wk button{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600;padding:0}
 .note{margin:0;font-size:13px;color:var(--mute)}
+.cm label{font-size:13px}
+.cm textarea{width:100%;min-height:88px;resize:vertical;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);color:var(--ink);font:inherit;font-size:16px;font-weight:400;line-height:1.45}
+.cm .saved{margin:6px 0 0;font-size:12px;color:var(--mute);min-height:1em}
 .status{font-size:13px;color:var(--mute);text-align:center;margin:0}
 @media(max-width:380px){.tab{font-size:13px}.day{height:40px}}
 .bk{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;position:relative;display:flex;cursor:pointer}
@@ -112,9 +115,9 @@ function normSettings(s){
 }
 function derive(k){
   const[y,m]=k.split('-').map(Number),n=dim(k);
-  return{edited:false,people:settings.people.map(p=>{const days=[];for(let d=1;d<=n;d++)if(p.week[dow(new Date(y,m-1,d))])days.push(d);return{days,price:p.price}})};
+  return{edited:false,people:settings.people.map(p=>{const days=[];for(let d=1;d<=n;d++)if(p.week[dow(new Date(y,m-1,d))])days.push(d);return{days,price:p.price,note:''}})};
 }
-function normMonth(v){if(!v||!Array.isArray(v.people))return null;v.people=[0,1,2,3].map(i=>{const p=v.people[i]||{};return{days:Array.isArray(p.days)?p.days.map(Number).filter(Number.isFinite):[],price:Number(p.price)||0}});v.edited=!!v.edited;return v}
+function normMonth(v){if(!v||!Array.isArray(v.people))return null;v.people=[0,1,2,3].map(i=>{const p=v.people[i]||{};return{days:Array.isArray(p.days)?p.days.map(Number).filter(Number.isFinite):[],price:Number(p.price)||0,note:typeof p.note==='string'?p.note:''}});v.edited=!!v.edited;return v}
 const data=k=>months[k]||derive(k);
 async function load(k){if(!(k in months))months[k]=normMonth(await store.get('months/'+k))}
 async function persist(p,v){try{await store.set(p,v);if(saveErr){saveErr=false;render()}}catch(e){saveErr=true;render()}}
@@ -195,6 +198,12 @@ function renderCal(){
     <div class="grid">${cells}</div>
     <p class="hint">Touchez un jour pour le cocher ou le décocher. Les jours grisés appartiennent aux mois voisins et comptent dans leur propre mois.</p>
   </div>
+  <div class="card cm">
+    <label for="note">Commentaire · ${esc(settings.people[sel].name)} · ${monthName(cur)}
+      <textarea id="note" placeholder="Détails du mois : absences, avances, remarques…">${esc(md.people[sel].note||'')}</textarea>
+    </label>
+    <p class="saved" id="noteState" aria-live="polite"></p>
+  </div>
   <div class="card" style="padding-block:6px">${rows}<div class="total"><span>Total du mois</span><span>${fmt.format(sum)}</span></div></div>
   ${warn()}`;
 }
@@ -244,7 +253,21 @@ app.addEventListener('click',e=>{
   if(b.dataset.k){const k=b.dataset.k,d=+b.dataset.d;return toggle(k,d)}
   if(b.dataset.w){const i=+b.dataset.i,j=+b.dataset.w;settings.people[i].week[j]=!settings.people[i].week[j];render();saveSettingsSoon()}
 });
+const noteTimers={};
+function noteInput(v){
+  const k=cur,p=sel;
+  if(!months[k])months[k]=derive(k);
+  months[k].people[p].note=v;
+  const st=document.getElementById('noteState');if(st)st.textContent='…';
+  clearTimeout(noteTimers[k]);
+  noteTimers[k]=setTimeout(async()=>{
+    await persist('months/'+k,months[k]);
+    if(!settings.monthKeys.includes(k)){settings.monthKeys.push(k);await persist('settings/main',settings)}
+    const s2=document.getElementById('noteState');if(s2&&cur===k)s2.textContent=saveErr?'':'Enregistré';
+  },600);
+}
 app.addEventListener('input',e=>{
+  if(e.target.id==='note')return noteInput(e.target.value);
   const t=e.target,i=+t.dataset.i;if(!t.dataset.f)return;
   if(t.dataset.f==='name')settings.people[i].name=t.value.trim()?t.value:'Personne '+(i+1);
   else{const v=parseFloat(String(t.value).replace(',','.'));settings.people[i].price=Number.isFinite(v)&&v>=0?v:0}
